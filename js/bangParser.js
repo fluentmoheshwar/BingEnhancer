@@ -46,8 +46,9 @@ class BangParser {
 
     // Find first valid bang
     for (const m of matches) {
-      if (this.bangsMap.hasOwnProperty(m.tag)) {
-        bang = m.tag;
+      const normalizedTag = m.tag.toLowerCase();
+      if (Object.prototype.hasOwnProperty.call(this.bangsMap, normalizedTag)) {
+        bang = normalizedTag;
         // Remove the bang from the query (including the ! or # prefix)
         cleanQuery = (
           trimmed.substring(0, m.index) +

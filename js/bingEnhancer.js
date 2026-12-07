@@ -76,8 +76,19 @@ const ICONS = {
  */
 const SITE_CONFIG = {
   bing: {
-    inputId: "sb_form_q",
-    buttonContainerSelector: ".b_scopebar ul, nav ul, ul[role='navigation']",
+    inputSelectors: [
+      "#sb_form_q",
+      "textarea[name='q']",
+      "input[name='q']",
+      "textarea[role='combobox']",
+      "input[type='search'][aria-label*='search' i]",
+    ],
+    buttonContainerSelectors: [
+      ".b_scopebar ul",
+      "nav.b_scopebar ul",
+      "nav[role='navigation'] ul",
+      "nav ul",
+    ],
     buttonClass: "",
   },
   ecosia: {
@@ -256,11 +267,15 @@ function createSearchDropdown(buttonContainer, siteType) {
   const dropdown = document.createElement("div");
   dropdown.id = "bingenhancer-dropdown";
   dropdown.style.display = "none";
-  dropdown.style.position = "absolute";
-  dropdown.style.top = "calc(100% + 4px)";
-  dropdown.style.left = "0";
-  dropdown.style.width = "220px";
-  dropdown.style.zIndex = "10000";
+  dropdown.style.position = siteType === "bing" ? "fixed" : "absolute";
+  if (siteType === "bing") {
+    dropdown.style.width = "220px";
+  } else {
+    dropdown.style.top = "calc(100% + 4px)";
+    dropdown.style.left = "0";
+    dropdown.style.width = "220px";
+  }
+  dropdown.style.zIndex = "2147483647";
   dropdown.style.backgroundColor = colors.dropBg;
   dropdown.style.borderRadius = "4px";
   dropdown.style.boxShadow = isDarkMode
@@ -362,13 +377,18 @@ function createSearchDropdown(buttonContainer, siteType) {
     e.preventDefault();
     e.stopPropagation();
     const isOpen = dropdown.style.display !== "none";
+    if (!isOpen && siteType === "bing") {
+      const toggleRect = toggleBtn.getBoundingClientRect();
+      dropdown.style.left = `${toggleRect.left}px`;
+      dropdown.style.top = `${toggleRect.bottom + 4}px`;
+    }
     dropdown.style.display = isOpen ? "none" : "block";
     arrowSpan.style.transform = isOpen ? "rotate(0deg)" : "rotate(180deg)";
   });
 
   // Close dropdown when clicking outside
   const closeDropdown = (e) => {
-    if (!li.contains(e.target)) {
+    if (!li.contains(e.target) && !dropdown.contains(e.target)) {
       dropdown.style.display = "none";
       arrowSpan.style.transform = "rotate(0deg)";
     }
@@ -377,7 +397,11 @@ function createSearchDropdown(buttonContainer, siteType) {
   document.addEventListener("click", closeDropdown);
 
   li.appendChild(toggleBtn);
-  li.appendChild(dropdown);
+  if (siteType === "bing") {
+    document.body.appendChild(dropdown);
+  } else {
+    li.appendChild(dropdown);
+  }
   buttonContainer.appendChild(li);
 
   return true;
@@ -423,15 +447,20 @@ function handleBangRedirect(searchString) {
  * Main update function for Bing
  */
 function updateBing() {
-  const inputElement = document.getElementById(SITE_CONFIG.bing.inputId);
-  const buttonContainer = document.querySelector(
-    SITE_CONFIG.bing.buttonContainerSelector,
-  );
+  let inputElement = null;
+  for (const selector of SITE_CONFIG.bing.inputSelectors) {
+    inputElement = document.querySelector(selector);
+    if (inputElement) break;
+  }
+
+  let buttonContainer = null;
+  for (const selector of SITE_CONFIG.bing.buttonContainerSelectors) {
+    buttonContainer = document.querySelector(selector);
+    if (buttonContainer) break;
+  }
 
   if (!inputElement) {
-    console.warn(
-      `[BingEnhancer] Bing input element not found (${SITE_CONFIG.bing.inputId})`,
-    );
+    console.warn("[BingEnhancer] Bing search input element not found");
     return;
   }
 
@@ -442,11 +471,12 @@ function updateBing() {
 
   console.log("[BingEnhancer] Bing elements found, initializing");
 
-  // Create dropdown on first run only
-  if (!INIT_STATE.bingInitialized) {
-    createSearchDropdown(buttonContainer, "bing");
-    INIT_STATE.bingInitialized = true;
-    console.log("[BingEnhancer] Bing dropdown created");
+  // Create the dropdown if the DOM replaced or removed the previous one
+  if (!document.getElementById("bingenhancer-dropdown")) {
+    if (createSearchDropdown(buttonContainer, "bing")) {
+      INIT_STATE.bingInitialized = true;
+      console.log("[BingEnhancer] Bing dropdown created");
+    }
   }
 
   function updateURL() {
@@ -582,13 +612,35 @@ function init() {
 // Run initialization
 init();
 
+// Bing may replace its search UI after navigation or dynamic rendering.
+if (typeof MutationObserver !== "undefined") {
+  let updateTimer = null;
+  const domObserver = new MutationObserver(() => {
+    clearTimeout(updateTimer);
+    updateTimer = setTimeout(() => {
+      if (CURRENT_SITE === "bing") {
+        updateBing();
+      } else if (CURRENT_SITE === "ecosia") {
+        updateEcosia();
+      }
+    }, 150);
+  });
+
+  domObserver.observe(document.documentElement, {
+    childList: true,
+    subtree: true,
+  });
+}
+
 // Handle runtime messages
-chrome.runtime.onMessage.addListener(function (request) {
-  if (request.message === "bingEnhancer") {
-    if (CURRENT_SITE === "bing") {
-      updateBing();
-    } else if (CURRENT_SITE === "ecosia") {
-      waitForEcosiaLoad();
+if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
+  chrome.runtime.onMessage.addListener(function (request) {
+    if (request.message === "bingEnhancer") {
+      if (CURRENT_SITE === "bing") {
+        updateBing();
+      } else if (CURRENT_SITE === "ecosia") {
+        waitForEcosiaLoad();
+      }
     }
-  }
-});
+  });
+}
