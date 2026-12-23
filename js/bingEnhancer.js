@@ -377,12 +377,44 @@ function createSearchDropdown(buttonContainer, siteType) {
     e.preventDefault();
     e.stopPropagation();
     const isOpen = dropdown.style.display !== "none";
+
     if (!isOpen && siteType === "bing") {
+      dropdown.style.display = "block";
       const toggleRect = toggleBtn.getBoundingClientRect();
-      dropdown.style.left = `${toggleRect.left}px`;
-      dropdown.style.top = `${toggleRect.bottom + 4}px`;
+      const viewportPadding = 8;
+      const dropdownWidth = 220;
+
+      dropdown.style.maxHeight = "none";
+      dropdown.style.overflowY = "hidden";
+      dropdown.style.left = `${Math.max(
+        viewportPadding,
+        Math.min(toggleRect.left, window.innerWidth - dropdownWidth - viewportPadding),
+      )}px`;
+
+      const naturalHeight = dropdown.scrollHeight;
+      const availableBelow =
+        window.innerHeight - toggleRect.bottom - viewportPadding - 4;
+      const availableAbove = toggleRect.top - viewportPadding - 4;
+
+      let availableHeight = availableBelow;
+      if (naturalHeight > availableBelow && availableAbove > availableBelow) {
+        availableHeight = availableAbove;
+        dropdown.style.top = `${Math.max(
+          viewportPadding,
+          toggleRect.top - availableHeight - 4,
+        )}px`;
+      } else {
+        dropdown.style.top = `${toggleRect.bottom + 4}px`;
+      }
+
+      if (naturalHeight > availableHeight) {
+        dropdown.style.maxHeight = `${Math.max(0, Math.floor(availableHeight))}px`;
+        dropdown.style.overflowY = "auto";
+      }
+    } else {
+      dropdown.style.display = isOpen ? "none" : "block";
     }
-    dropdown.style.display = isOpen ? "none" : "block";
+
     arrowSpan.style.transform = isOpen ? "rotate(0deg)" : "rotate(180deg)";
   });
 
@@ -394,6 +426,8 @@ function createSearchDropdown(buttonContainer, siteType) {
     }
   };
 
+  dropdown.bingEnhancerCloseListener = closeDropdown;
+  li.bingEnhancerCloseListener = closeDropdown;
   document.addEventListener("click", closeDropdown);
 
   li.appendChild(toggleBtn);
@@ -471,11 +505,38 @@ function updateBing() {
 
   console.log("[BingEnhancer] Bing elements found, initializing");
 
-  // Create the dropdown if the DOM replaced or removed the previous one
-  if (!document.getElementById("bingenhancer-dropdown")) {
+  // Recreate only if the instance is incomplete or the toggle moved containers.
+  const existingDropdown = document.getElementById("bingenhancer-dropdown");
+  const existingToggle = document.getElementById(
+    "bingenhancer-dropdown-toggle",
+  );
+  const completeInstance =
+    existingDropdown &&
+    existingToggle &&
+    buttonContainer.contains(existingToggle);
+
+  if (!completeInstance) {
+    if (existingToggle) {
+      existingToggle.closest("li")?.remove();
+    }
+
+    const orphanedItems = document.querySelectorAll(
+      "#bingenhancer-dropdown-item, #bingenhancer-dropdown",
+    );
+    orphanedItems.forEach((node) => {
+      const closeListener =
+        node.bingEnhancerCloseListener ||
+        node.querySelector?.("[id='bingenhancer-dropdown-toggle']")
+          ?.closest("li")?.bingEnhancerCloseListener;
+      if (closeListener) {
+        document.removeEventListener("click", closeListener);
+      }
+      node.remove();
+    });
+
     if (createSearchDropdown(buttonContainer, "bing")) {
       INIT_STATE.bingInitialized = true;
-      console.log("[BingEnhancer] Bing dropdown created");
+      console.log("[BingEnhancer] Bing dropdown recreated");
     }
   }
 
